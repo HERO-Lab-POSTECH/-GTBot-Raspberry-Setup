@@ -1,0 +1,18 @@
+pwm_node:
+  ros__parameters:
+    i2c_bus: 1
+    i2c_addr: 64           # 0x40
+    pwm_freq: 200          # 200Hz: 1틱 ≈ 1.2µs (50Hz는 4.9µs라 분해능 낮음)
+    channels: [2, 4, 6, 8]
+    us_min: 1100.0
+    us_mid: 1500.0
+    us_max: 1900.0
+    max_cmd: 0.5           # 안전 클램프: |cmd| 0.5 -> 1300~1700µs 범위
+    cmd_topic: thruster_pwm_cmd
+
+keyboard_node:
+  ros__parameters:
+    cmd: 0.15              # 키당 기본 세기 (1500 ± 60µs)
+    cmd_step: 0.05
+    num_thrusters: 4
+    cmd_topic: thruster_pwm_cmd
