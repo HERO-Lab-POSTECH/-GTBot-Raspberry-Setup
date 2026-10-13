@@ -4,14 +4,15 @@ hwt9053_node:
   ros__parameters:
     # 시리얼 포트 설정
     port: "/dev/hwt9053"   # udev 규칙(99-hwt9053.rules)이 CH340->이 이름으로 링크. 실제로는 /dev/ttyUSB2
-    baudrate: 9600          # 센서의 실제 보드레이트
+    baudrate: 115200        # 센서의 실제 보드레이트 (calibrate baud 로 변경, scan 으로 확인)
     device_address: 80      # 0x50 (10진수 80)
+    auto_baud: true         # 시작 시 baudrate 에서 응답 없으면 스캔 → baudrate 로 변경·저장 (공장값 9600 대응)
 
     # 프레임 ID
     frame_id: "imu_link"
 
     # 퍼블리시 속도 (Hz)
-    publish_rate: 50
+    publish_rate: 100
 
     # TF 브로드캐스트 여부
     publish_tf: false

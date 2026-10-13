@@ -11,11 +11,20 @@
 
 ## 빌드
 
+이 레포 루트가 colcon 워크스페이스다 (`src/` 포함).
+
 ```bash
-cd ~/ros2_ws
+# 의존성 (최초 1회)
+sudo apt install ros-jazzy-imu-tools python3-pymodbus python3-smbus2
+sudo usermod -aG dialout $USER      # 시리얼 권한, 재로그인 필요
+
+source /opt/ros/jazzy/setup.bash
+cd <레포 루트>
 colcon build
 source install/setup.bash
 ```
+
+IMU udev 규칙 등 하드웨어 셋업은 [`hwt9053_driver` README §3](src/hwt9053_driver/README.md) 참고.
 
 ## 실행
 

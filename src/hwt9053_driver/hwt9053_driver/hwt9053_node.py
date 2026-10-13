@@ -24,11 +24,13 @@ class HWT9053Node(Node):
 
         # 파라미터 선언 및 읽기
         self.port = self.declare_parameter('port', '/dev/ttyUSB0').value
-        self.baudrate = self.declare_parameter('baudrate', 9600).value
+        self.baudrate = self.declare_parameter('baudrate', 115200).value
         self.device_address = self.declare_parameter('device_address', 0x50).value
         self.frame_id = self.declare_parameter('frame_id', 'imu_link').value
-        self.publish_rate = self.declare_parameter('publish_rate', 50).value
+        self.publish_rate = self.declare_parameter('publish_rate', 100).value
         self.publish_tf = self.declare_parameter('publish_tf', False).value
+        # 시작 시 센서가 baudrate 에서 응답하지 않으면 스캔 후 baudrate 로 변경·저장
+        self.auto_baud = self.declare_parameter('auto_baud', True).value
 
         # 공분산 값 (센서 스펙에 맞게 조정)
         self.orientation_covariance = self.declare_parameter(
@@ -84,6 +86,35 @@ class HWT9053Node(Node):
             return False
         self.get_logger().info("센서 연결 성공!")
         return True
+
+    def ensure_baudrate(self):
+        """
+        센서가 설정 보드레이트에서 응답하는지 확인하고, 아니면 스캔해서 찾은 뒤
+        설정 보드레이트로 변경·저장한다. (공장 출하 9600 센서 최초 연결 대비)
+        """
+        if self.sensor.ping():
+            return True
+        if not self.auto_baud:
+            self.get_logger().warn(
+                f"{self.baudrate} baud 에서 센서 응답 없음 (auto_baud=false)")
+            return False
+
+        self.get_logger().warn(f"{self.baudrate} baud 에서 센서 응답 없음. 보드레이트 스캔 중...")
+        found = self.sensor.scan_baudrate()
+        if found is None:
+            self.get_logger().error("어떤 보드레이트에서도 센서 응답 없음 (배선/전원/주소 확인)")
+            self.sensor.reopen(self.baudrate)
+            return False
+
+        self.get_logger().warn(f"센서가 {found} baud 로 동작 중 → {self.baudrate} baud 로 변경·저장")
+        if self.sensor.set_baudrate(self.baudrate):
+            self.get_logger().info(f"보드레이트 변경 완료: {self.baudrate}")
+            return True
+
+        self.get_logger().error(
+            f"보드레이트 변경 실패. 센서 전원 재인가 후 'ros2 run hwt9053_driver calibrate scan' 으로 확인")
+        self.sensor.reopen(self.baudrate)
+        return False
 
     def start(self):
         """퍼블리시 타이머 시작"""
@@ -249,6 +280,7 @@ def main(args=None):
         rclpy.shutdown()
         return
 
+    node.ensure_baudrate()  # 실패해도 시작은 하고 타이머의 재연결 로직에 맡김
     node.start()
 
     try:

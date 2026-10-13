@@ -62,10 +62,14 @@ class HWT9053Interface:
         self.baudrate = baudrate
         self.device_address = device_address
 
+        self.client = self._make_client(baudrate)
+        self.connected = False
+
+    def _make_client(self, baudrate, timeout=1):
         client_kwargs = dict(
-            port=port,
+            port=self.port,
             baudrate=baudrate,
-            timeout=1,
+            timeout=timeout,
             parity='N',
             stopbits=1,
             bytesize=8,
@@ -74,9 +78,18 @@ class HWT9053Interface:
         # 3.x 는 시리얼 클라이언트 기본값이 RTU 이며 method 인자가 제거되었다.
         if _PYMODBUS_MAJOR < 3:
             client_kwargs['method'] = 'rtu'
+        return ModbusSerialClient(**client_kwargs)
 
-        self.client = ModbusSerialClient(**client_kwargs)
-        self.connected = False
+    def reopen(self, baudrate, timeout=1):
+        """다른 보드레이트로 포트를 다시 연다."""
+        self.disconnect()
+        self.baudrate = baudrate
+        self.client = self._make_client(baudrate, timeout)
+        return self.connect()
+
+    def ping(self):
+        """가속도 레지스터를 읽어 센서 응답 여부 확인."""
+        return self._read_registers(0x34, 3) is not None
 
     # ------------------------------------------------------------------ #
     # pymodbus 버전별 슬레이브(주소) 지정 키워드 (unit / slave / device_id)
@@ -392,6 +405,56 @@ class HWT9053Interface:
         if not self._set_calsw(self.CAL_ANGLEZ):
             return False
         return self.save_config()
+
+    # ------------------------------------------------------------------ #
+    # 보드레이트 변경 (공식 SDK REG.h: BAUD 0x04, WIT_BAUD_xxx 값)
+    # ------------------------------------------------------------------ #
+    REG_BAUD = 0x04
+    BAUD_MAP = {4800: 0x01, 9600: 0x02, 19200: 0x03, 38400: 0x04,
+                57600: 0x05, 115200: 0x06, 230400: 0x07}
+
+    def scan_baudrate(self):
+        """지원 보드레이트를 차례로 시도해 센서가 응답하는 값을 반환 (없으면 None)."""
+        for baud in self.BAUD_MAP:
+            if self.reopen(baud, timeout=0.3) and self.ping():
+                self.reopen(baud)
+                return baud
+        return None
+
+    def set_baudrate(self, new_baud):
+        """
+        센서 보드레이트 변경 후 저장, 새 보드레이트로 재연결까지 수행.
+
+        BAUD 쓰기 직후 센서가 바로 새 속도로 바뀔 수 있어 응답/저장 시점이
+        모호하다. 새 속도에서 응답하면 거기서 저장하고, 아니면 기존 속도에서
+        저장한 뒤 새 속도로 재확인한다.
+
+        Returns:
+            성공 여부 (True 면 self 가 new_baud 로 연결된 상태)
+        """
+        if new_baud not in self.BAUD_MAP:
+            return False
+        old_baud = self.baudrate
+        if new_baud == old_baud:
+            return self.ping()
+
+        self._unlock()
+        self._write(self.REG_BAUD, self.BAUD_MAP[new_baud])  # 응답이 없어도 정상일 수 있음
+        time.sleep(0.2)
+
+        # 1) 센서가 즉시 전환된 경우: 새 속도에서 저장
+        if self.reopen(new_baud) and self.ping():
+            self.save_config()
+            return self.ping()
+
+        # 2) 아직 기존 속도인 경우: 기존 속도에서 저장 후 새 속도로 확인
+        if self.reopen(old_baud) and self.ping():
+            self.save_config()
+            time.sleep(0.2)
+            if self.reopen(new_baud) and self.ping():
+                return True
+            self.reopen(old_baud)
+        return False
 
 
 def main():

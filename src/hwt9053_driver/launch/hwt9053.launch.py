@@ -20,9 +20,9 @@ def generate_launch_description():
 
     # 런치 인자
     port_arg = DeclareLaunchArgument('port', default_value='/dev/hwt9053')
-    baudrate_arg = DeclareLaunchArgument('baudrate', default_value='9600')
+    baudrate_arg = DeclareLaunchArgument('baudrate', default_value='115200')
     frame_id_arg = DeclareLaunchArgument('frame_id', default_value='imu_link')
-    publish_rate_arg = DeclareLaunchArgument('publish_rate', default_value='50')
+    publish_rate_arg = DeclareLaunchArgument('publish_rate', default_value='100')
     publish_tf_arg = DeclareLaunchArgument('publish_tf', default_value='false')
     params_file_arg = DeclareLaunchArgument('params_file', default_value=default_params)
 

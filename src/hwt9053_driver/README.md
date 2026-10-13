@@ -1,7 +1,8 @@
 # HWT9053-485 IMU — ROS2 드라이버 구현 정리
 
-Jetson Orin(ROS2 Humble)에서 WitMotion **HWT9053-485** 9축 AHRS IMU를 구동한 기록.
-기존 ROS1(catkin) 패키지를 ROS2로 포팅하고, 하드웨어/드라이버/센서 결함까지 해결한 전 과정.
+라즈베리파이 5(ROS2 Jazzy)에서 WitMotion **HWT9053-485** 9축 AHRS IMU를 구동한 기록.
+처음에는 Jetson Orin(ROS2 Humble)에서 ROS1(catkin) 패키지를 ROS2로 포팅하며 하드웨어/드라이버/센서
+결함을 해결했고, 이후 라즈베리파이 5로 옮기면서 보드레이트를 115200으로 올렸다.
 
 ---
 
@@ -11,17 +12,18 @@ Jetson Orin(ROS2 Humble)에서 WitMotion **HWT9053-485** 9축 AHRS IMU를 구동
 |---|---|
 | 센서 | WitMotion HWT9053-485 (9축 AHRS, Modbus RTU) |
 | 연결 | CH340 USB-RS485 어댑터 (`1a86:7523`) |
-| 포트 | `/dev/hwt9053` (udev 심볼릭 링크 → `/dev/ttyUSB2`) |
-| 통신 | 9600 baud, 8N1, Modbus RTU, 장치주소 `0x50` |
-| 플랫폼 | Jetson Orin, L4T R36.5, 커널 5.15.185-tegra, Ubuntu 22.04 |
-| ROS | ROS2 Humble, 워크스페이스 `~/ros2_ws` |
+| 포트 | `/dev/hwt9053` (udev 심볼릭 링크 → `/dev/ttyUSB0`) |
+| 통신 | **115200 baud**, 8N1, Modbus RTU, 장치주소 `0x50` (공장값 9600은 노드가 자동 전환) |
+| 플랫폼 | Raspberry Pi 5, Ubuntu 24.04, 커널 6.8.0-raspi |
+| ROS | ROS2 Jazzy, 워크스페이스 = 이 레포 루트 |
 | 패키지 | `hwt9053_driver` (ament_python) |
 | 자세 추정 | **imu_filter_madgwick** (센서 내장 자세는 결함으로 미사용) |
 | yaw | 자이로 상대각 (`use_mag:=false`) — 자기장 간섭 심함 |
+| 출력 속도 | ~90 Hz |
 
 **실행:**
 ```bash
-cd ~/ros2_ws && source install/setup.bash
+cd <레포 루트> && source install/setup.bash
 ros2 launch hwt9053_driver hwt9053_madgwick.launch.py
 ```
 
@@ -31,9 +33,9 @@ ros2 launch hwt9053_driver hwt9053_madgwick.launch.py
 
 ```
 HWT9053-485 (RS485)
-      │ Modbus RTU 9600 8N1, addr 0x50
+      │ Modbus RTU 115200 8N1, addr 0x50
       ▼
-CH340 USB-RS485  ──USB──▶  Jetson  ( /dev/hwt9053 )
+CH340 USB-RS485  ──USB──▶  Raspberry Pi 5  ( /dev/hwt9053 )
       ▼
 hwt9053_node (rclpy)
   ├─ /imu/data       ← 센서 내장 자세 (결함, 미사용)
@@ -54,9 +56,14 @@ hwt9053_node (rclpy)
 
 ## 3. 셋업 과정
 
-### 3-1. ch341 커널 드라이버 빌드 (필수)
+라즈베리파이 5 (Ubuntu 24.04 + Jazzy) 기준 필요한 것: **3-2, 3-3, 3-4**. 보드레이트(3-5)는 자동.
 
-이 Jetson 커널에는 `ch341` 모듈이 **아예 빌드돼 있지 않아** CH340 어댑터가 tty로 안 잡혔다.
+### 3-1. ch341 커널 드라이버 빌드 (Jetson 전용 — 라즈베리파이는 불필요)
+
+라즈베리파이 커널에는 `ch341` 모듈이 기본 포함돼 있어 CH340이 바로 `/dev/ttyUSB0`으로 잡힌다.
+(`lsusb`에 `1a86:7523 QinHeng Electronics CH340`, `ls -l /dev/serial/by-id/`로 확인)
+
+아래는 Jetson에서 했던 기록. 이 Jetson 커널에는 `ch341` 모듈이 **아예 빌드돼 있지 않아** CH340 어댑터가 tty로 안 잡혔다.
 (`cp210x.ko`, `ftdi_sio.ko`는 있는데 ch341만 없음 → `CONFIG_USB_SERIAL_CH341 is not set`)
 
 ```bash
@@ -105,12 +112,42 @@ SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="h
 ```
 → `/dev/hwt9053` 생성
 
-### 3-4. 의존 패키지
+> ⚠ **규칙은 반드시 한 줄**이어야 한다. 터미널에 `echo '...' | sudo tee`로 붙여넣다가 줄이 쪼개지면
+> 두 번째 줄(`SYMLINK+=..., MODE="0666"`)이 **조건 없이 모든 장치에 적용**되어 `/dev/mem` 등
+> `/dev` 전체가 0666이 되고 `/dev/hwt9053`이 엉뚱한 장치를 가리킨다. 실제로 겪음.
+> 에디터로 파일을 만들고 `cat -A`로 한 줄인지 확인할 것. 잘못 적용됐으면 파일을 고친 뒤 **재부팅**.
 
 ```bash
-pip3 install --user pymodbus            # 3.14
-sudo apt install ros-humble-imu-filter-madgwick
+sudo udevadm control --reload-rules && sudo udevadm trigger
+ls -l /dev/hwt9053      # → ttyUSB0
 ```
+
+### 3-4. 의존 패키지 (Jazzy)
+
+```bash
+sudo apt install ros-jazzy-imu-tools python3-pymodbus python3-smbus2
+sudo usermod -aG dialout $USER      # 시리얼 접근 권한 (재로그인 필요)
+```
+- `ros-jazzy-imu-tools`: `imu_filter_madgwick` 포함. 없으면 madgwick 런치가
+  `package 'imu_filter_madgwick' not found`로 실패
+- `python3-pymodbus` (3.6.x): Ubuntu 24.04는 `pip install`이 PEP 668로 막혀 apt 사용.
+  코드가 pymodbus 2.x/3.x 모두 지원(§5-①)
+- `python3-smbus2`: `thruster_pwm_control`용
+
+### 3-5. 보드레이트 115200 (자동)
+
+센서 공장값은 9600 baud인데, 9600에서는 ~15 Hz가 한계(§9). 그래서 115200으로 운용한다.
+
+- 노드 시작 시 설정 보드레이트(`baudrate: 115200`)에서 센서가 응답하지 않으면
+  **스캔해서 실제 보드레이트를 찾고 115200으로 변경·저장**한다 (`auto_baud: true`, 기본).
+  → 새 센서를 꽂아도 별도 작업 없이 동작
+  ```
+  115200 baud 에서 센서 응답 없음. 보드레이트 스캔 중...
+  센서가 9600 baud 로 동작 중 → 115200 baud 로 변경·저장
+  보드레이트 변경 완료: 115200
+  ```
+- 센서 설정을 자동으로 건드리기 싫으면 `auto_baud: false`
+- 수동: `calibrate scan` / `calibrate baud <값>` (§7)
 
 ---
 
@@ -234,13 +271,22 @@ hwt9053_driver/
 
 순서: **언락 → CALSW 설정 → (대기/회전) → CALSW=NORMAL → 저장**
 
+### 보드레이트 레지스터
+| 레지스터 | 값 |
+|---|---|
+| `BAUD` = `0x04` | `0x01` 4800, `0x02` 9600, `0x03` 19200, `0x04` 38400,<br>`0x05` 57600, **`0x06` 115200**, `0x07` 230400 |
+
+순서: **언락 → BAUD 쓰기 → 저장 → 새 보드레이트로 재접속**.
+BAUD 쓰기 직후 센서가 바로 새 속도로 바뀔 수 있어 응답이 안 올 수 있음 →
+`set_baudrate()`가 새 속도/기존 속도 양쪽에서 확인 후 저장한다.
+
 ---
 
 ## 7. 사용법
 
 ### 실행
 ```bash
-cd ~/ros2_ws && source install/setup.bash
+cd <레포 루트> && source install/setup.bash
 
 # ⭐ 권장: madgwick 융합 + RViz (자기장 미사용, yaw 시작 0)
 ros2 launch hwt9053_driver hwt9053_madgwick.launch.py
@@ -268,7 +314,11 @@ pkill -f hwt9053_node          # 포트 단독 점유 필요
 ros2 run hwt9053_driver calibrate            # 대화형 메뉴
 ros2 run hwt9053_driver calibrate acc        # 가속도만 (수평·정지)
 ros2 run hwt9053_driver calibrate mag        # 자기장만 (전 축 360° 회전)
+ros2 run hwt9053_driver calibrate scan       # 센서의 현재 보드레이트 찾기
+ros2 run hwt9053_driver calibrate baud 115200   # 보드레이트 변경·저장
+ros2 run hwt9053_driver calibrate --baud 9600 baud 115200   # 현재 9600인 센서를 변경
 ```
+`--baud` 기본값은 115200 (현재 센서와 통신할 속도).
 
 노드를 켠 채로 서비스 호출도 가능:
 ```bash
@@ -284,8 +334,13 @@ ros2 service call /hwt9053_node/reset_yaw            std_srvs/srv/Trigger
 
 | 증상 | 원인 | 해결 |
 |---|---|---|
-| `/dev/ttyUSB` 안 생김 | ch341 드라이버 없음 | §3-1 모듈 빌드 |
+| `/dev/ttyUSB` 안 생김 | ch341 드라이버 없음 (Jetson) | §3-1 모듈 빌드 |
 | ttyUSB 생겼다 바로 사라짐 | brltty가 가로챔 | `sudo apt purge brltty` |
+| `/dev/hwt9053`이 `vcsa*` 등을 가리킴, `/dev` 전체 0666 | udev 규칙이 두 줄로 쪼개짐 | §3-3 한 줄로 고친 뒤 재부팅 |
+| `package 'imu_filter_madgwick' not found` | madgwick 미설치 | `sudo apt install ros-jazzy-imu-tools` |
+| `No module named 'pymodbus'` | pymodbus 미설치 | `sudo apt install python3-pymodbus` |
+| 센서 연결 실패 / 포트 권한 오류 | `dialout` 그룹 아님 | `sudo usermod -aG dialout $USER` 후 재로그인 |
+| `어떤 보드레이트에서도 센서 응답 없음` | 배선/전원/주소 문제 | RS485 A/B, 전원, `device_address` 확인 |
 | `Could not exclusively lock port` | 노드 중복 실행 | `pkill -f hwt9053_node` (한 번에 하나만) |
 | `unexpected keyword 'slave'` | pymodbus 3.14는 `device_id=` | introspection 자동 선택 (해결됨) |
 | RViz에서 살짝 기울여도 크게 돔 | 센서 내장 자세 결함 | madgwick 런치 사용 |
@@ -298,7 +353,9 @@ ros2 service call /hwt9053_node/reset_yaw            std_srvs/srv/Trigger
 
 ## 9. 성능 / 한계
 
-- 퍼블리시 속도: **~17~20 Hz** (9600 baud에서 16레지스터 왕복의 한계. `publish_rate:=50`을 줘도 그 이하)
-  → 더 빠르게 하려면 센서 보드레이트를 올려야 함
+- 퍼블리시 속도: **~90 Hz** @ 115200 baud (`publish_rate: 100`)
+  - Modbus는 요청→응답 폴링이라, 매 주기 16레지스터 왕복(요청 8B + 응답 37B) 시간이 한계를 정한다
+  - 9600 baud: 왕복 ~60ms → **~15 Hz** (`publish_rate`를 올려도 그 이하)
+  - 115200 baud: 전송 ~4ms, 나머지는 USB 지연·pymodbus·타이머 오버헤드 → ~90 Hz
 - 절대 방위(자기 북쪽) 사용 불가 — 자기장 간섭 환경
 - 센서 내장 AHRS 미사용 (pitch 결함)

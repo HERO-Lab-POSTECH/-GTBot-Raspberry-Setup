@@ -4,7 +4,7 @@
 HWT9053-485 대화형 캘리브레이션 도구 (패키지 실행파일)
 
     ros2 run hwt9053_driver calibrate
-    ros2 run hwt9053_driver calibrate --port /dev/hwt9053 --baud 9600 --addr 80
+    ros2 run hwt9053_driver calibrate --port /dev/hwt9053 --baud 115200 --addr 80
 
 시리얼 포트를 단독 점유하므로 실행 전 드라이버 노드를 내려야 한다:
     pkill -f hwt9053_node   (또는 launch 터미널에서 Ctrl+C)
@@ -63,6 +63,27 @@ def reset_yaw(sensor):
     show_angles(sensor)
 
 
+def scan_baud(sensor):
+    print("\n=== 보드레이트 스캔 ===")
+    baud = sensor.scan_baudrate()
+    print(f"✓ 센서 응답: {baud} baud" if baud else "✗ 어떤 보드레이트에서도 응답 없음.")
+
+
+def set_baud(sensor, new_baud):
+    print(f"\n=== 보드레이트 변경: {sensor.baudrate} -> {new_baud} ===")
+    if not sensor.ping():
+        print(f"✗ 현재 {sensor.baudrate} baud에서 응답 없음. "
+              f"먼저 'calibrate scan'으로 실제 보드레이트를 확인하세요.")
+        return
+    ok = sensor.set_baudrate(new_baud)
+    if ok:
+        print(f"✓ 완료. 센서가 {new_baud} baud로 응답함 (저장됨).")
+        print(f"  드라이버 파라미터 baudrate 도 {new_baud} 로 맞추세요.")
+    else:
+        print("✗ 새 보드레이트에서 확인 실패. 센서 전원을 껐다 켠 뒤 "
+              "'calibrate scan'으로 상태를 확인하세요.")
+
+
 def menu(sensor):
     actions = {'1': calibrate_acc, '2': calibrate_mag, '3': reset_yaw}
     while True:
@@ -83,12 +104,17 @@ def menu(sensor):
 def main():
     parser = argparse.ArgumentParser(description="HWT9053-485 캘리브레이션")
     parser.add_argument('--port', default='/dev/hwt9053')
-    parser.add_argument('--baud', type=int, default=9600)
+    parser.add_argument('--baud', type=int, default=115200)
     parser.add_argument('--addr', type=lambda x: int(x, 0), default=0x50,
                         help='Modbus 주소 (기본 0x50=80)')
-    parser.add_argument('cmd', nargs='?', choices=['acc', 'mag', 'yaw'],
-                        help='지정 시 해당 캘리브레이션만 수행(미지정 시 메뉴)')
+    parser.add_argument('cmd', nargs='?', choices=['acc', 'mag', 'yaw', 'scan', 'baud'],
+                        help='지정 시 해당 작업만 수행(미지정 시 메뉴). '
+                             'baud 는 새 보드레이트 값을 함께 지정')
+    parser.add_argument('value', nargs='?', type=int,
+                        help='baud 명령의 새 보드레이트 (예: 115200)')
     args = parser.parse_args()
+    if args.cmd == 'baud' and args.value not in HWT9053Interface.BAUD_MAP:
+        parser.error(f"baud 값은 {list(HWT9053Interface.BAUD_MAP)} 중 하나")
 
     sensor = HWT9053Interface(port=args.port, baudrate=args.baud,
                               device_address=args.addr)
@@ -99,7 +125,11 @@ def main():
     print(f"✓ 연결됨: {args.port} @ {args.baud}, addr 0x{args.addr:02X}")
 
     try:
-        if args.cmd:
+        if args.cmd == 'scan':
+            scan_baud(sensor)
+        elif args.cmd == 'baud':
+            set_baud(sensor, args.value)
+        elif args.cmd:
             {'acc': calibrate_acc, 'mag': calibrate_mag,
              'yaw': reset_yaw}[args.cmd](sensor)
         else:
