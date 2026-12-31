@@ -49,13 +49,13 @@ _SLAVE_KW = _detect_slave_kw()
 class HWT9053Interface:
     """HWT9053-485 AHRS 센서 인터페이스"""
 
-    def __init__(self, port='/dev/ttyUSB0', baudrate=9600, device_address=0x50):
+    def __init__(self, port='/dev/ttyUSB0', baudrate=115200, device_address=0x50):
         """
         초기화
 
         Args:
             port: 시리얼 포트 경로
-            baudrate: 통신 속도 (기본 9600)
+            baudrate: 통신 속도 (기본 115200)
             device_address: Modbus 장치 주소 (기본 0x50)
         """
         self.port = port
@@ -459,7 +459,7 @@ class HWT9053Interface:
 
 def main():
     """테스트 메인 함수"""
-    sensor = HWT9053Interface(port='/dev/ttyUSB0', baudrate=9600)
+    sensor = HWT9053Interface(port='/dev/ttyUSB0', baudrate=115200)
 
     if not sensor.connect():
         print("센서 연결 실패!")

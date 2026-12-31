@@ -84,7 +84,7 @@ class HWT9053Node(Node):
         if not self.sensor.connect():
             self.get_logger().error("센서 연결 실패!")
             return False
-        self.get_logger().info("센서 연결 성공!")
+        self.get_logger().info("시리얼 포트 열림 (센서 응답 여부는 아직 미확인)")
         return True
 
     def ensure_baudrate(self):
@@ -258,6 +258,10 @@ class HWT9053Node(Node):
                 self.get_logger().warn("센서 재연결 시도...")
                 self.sensor.disconnect()
                 if self.connect():
+                    # 포트만 다시 여는 걸로는 부족하다. 시작 시 스캔이 실패했거나
+                    # 센서가 재부팅되어 다른 보드레이트(공장값 9600 등)로 올라온
+                    # 경우를 잡으려면 보드레이트 확인/스캔을 다시 해야 한다.
+                    self.ensure_baudrate()
                     self.error_count = 0
                 else:
                     self.get_logger().error("재연결 실패. 계속 재시도합니다...")

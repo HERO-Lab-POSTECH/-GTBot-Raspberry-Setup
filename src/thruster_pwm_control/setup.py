@@ -26,6 +26,9 @@ setup(
         'console_scripts': [
             'pwm_node = thruster_pwm_control.pwm_node:main',
             'keyboard_node = thruster_pwm_control.keyboard_node:main',
+            'cascade_controller_node = thruster_pwm_control.cascade_controller_node:main',
+            'heading_teleop_node = thruster_pwm_control.heading_teleop_node:main',
+            'thruster_bridge = thruster_pwm_control.thruster_bridge_node:main',
         ],
     },
 )

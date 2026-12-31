@@ -25,7 +25,7 @@ class PwmNode(Node):
         self.i2c_bus = self.declare_parameter('i2c_bus', 1).value
         self.i2c_addr = self.declare_parameter('i2c_addr', 0x40).value
         self.pwm_freq = self.declare_parameter('pwm_freq', 200).value
-        self.channels = list(self.declare_parameter('channels', [2, 4, 6, 8]).value)
+        self.channels = list(self.declare_parameter('channels', [1, 2, 3, 4]).value)
         self.us_min = self.declare_parameter('us_min', 1100.0).value
         self.us_mid = self.declare_parameter('us_mid', 1500.0).value
         self.us_max = self.declare_parameter('us_max', 1900.0).value
@@ -45,7 +45,9 @@ class PwmNode(Node):
             self.pca.set_us(ch, self.us_mid)
         self.get_logger().info(
             f'PWM Node 시작 (freq={self.pwm_freq}Hz, channels={self.channels}, '
-            f'중립 {self.us_mid}µs 출력 중 — ESC 아밍음 확인)')
+            f'중립 {self.us_mid}µs 출력 중 — ESC 아밍음 확인) '
+            f'출력 하드 리밋 max_cmd={self.max_cmd} -> '
+            f'{self.cmd_to_us(-self.max_cmd):.0f}~{self.cmd_to_us(self.max_cmd):.0f}µs')
 
         self.subscription = self.create_subscription(
             Float32MultiArray, cmd_topic, self.cmd_callback, 10)
@@ -66,7 +68,8 @@ class PwmNode(Node):
         for ch, us in zip(self.channels, us_list):
             self.pca.set_us(ch, us)
         self.get_logger().info(
-            '  '.join(f'ch{ch}:{us:.0f}µs' for ch, us in zip(self.channels, us_list)))
+            '  '.join(f'ch{ch}:{us:.0f}µs' for ch, us in zip(self.channels, us_list)),
+            throttle_duration_sec=1.0)
 
     def shutdown(self):
         """안전 정지: 중립 잠깐 유지 후 출력 끔."""
